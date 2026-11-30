@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oil News Predictor</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #ffffff; --ink: #1c1b19; --muted: #6b6860; --line: #e3e0d8;
+    --accent: #1f3a5f; --up: #1d7a46; --down: #b3361f; --warn-bg: #fff4db; --warn-ink: #7a5300;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151514; --card: #1e1e1c; --ink: #eceae4; --muted: #9c998f; --line: #33322e;
+            --accent: #8fb3e0; --up: #5cc78a; --down: #f08167; --warn-bg: #3a2f14; --warn-ink: #f1cf7d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  textarea { width: 100%; min-height: 150px; resize: vertical; padding: 12px; font: inherit; color: inherit;
+             background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  button { background: var(--accent); color: var(--bg); border: 0; border-radius: 8px; padding: 10px 18px;
+           font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .hint { color: var(--muted); font-size: .875rem; }
+  .big { font-size: 2.4rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+  .label { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+  .num { font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 10px 12px; font-size: .9rem; margin-top: 12px; }
+  ul.sim { list-style: none; padding: 0; margin: 8px 0 0; }
+  ul.sim li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+  ul.sim a { color: inherit; text-decoration: none; } ul.sim a:hover { text-decoration: underline; }
+  details summary { cursor: pointer; font-weight: 600; }
+  .error { color: var(--down); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Oil News Predictor</h1>
+  <p class="sub">Paste a news headline or article. It's treated as breaking <em>right now</em>, and the model predicts where WTI crude (CL=F) will be in one hour.</p>
+
+  <div class="card">
+    <textarea id="text" placeholder="e.g. OPEC+ agrees surprise production cut of 1m barrels a day"></textarea>
+    <div class="row">
+      <button id="go">Predict</button>
+      <span class="hint">Ctrl + Enter</span>
+      <span id="err" class="error"></span>
+    </div>
+  </div>
+
+  <div id="out" hidden>
+    <div class="card">
+      <div class="label">Predicted WTI price in 1 hour</div>
+      <div class="big num" id="pred"></div>
+      <div id="chg" class="num" style="font-weight:600;margin-top:4px"></div>
+      <div class="grid" style="margin-top:16px">
+        <div><div class="label">Price now</div><div class="num" id="now"></div><div class="hint" id="nowt"></div></div>
+        <div><div class="label">Rough ±1σ range</div><div class="num" id="range"></div></div>
+        <div><div class="label">Horizon</div><div class="num" id="hz"></div></div>
+      </div>
+      <div class="warn" id="stale" hidden>The futures market looks closed. "Price now" is the last traded price, shown with its timestamp.</div>
+    </div>
+    <div class="card">
+      <div class="label">Most similar training articles &amp; what oil actually did</div>
+      <ul class="sim" id="sim"></ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>How good is this model?</summary>
+      <p>Model: <b>{{ m.model }}</b> network from the Week 9 Text-as-Data tutorial (Keras tokenizer, {{ m.max_words }}-word vocabulary,
+      first {{ m.maxlen }} tokens), trained as a regression on {{ m.n_train }} Guardian "oil" articles ({{ m.date_from[:10] }} to {{ m.date_to[:10] }}).
+      Target: % change in WTI from 10&nbsp;min before publication to 1&nbsp;h after.</p>
+      <p>On the newest {{ m.n_test }} articles (held out, after the training period):
+      mean absolute error <b>{{ '%.3f'|format(m.test.mae) }}%</b> vs <b>{{ '%.3f'|format(m.baseline.mae) }}%</b> for always predicting the average move;
+      direction accuracy <b>{{ '%.0f'|format(m.test.direction_acc*100) }}%</b>.</p>
+      <p>All models tried (chosen by validation MAE):</p>
+      <ul class="sim">
+        {% for r in m.all_models %}
+        <li><span>{{ r.model }}</span><span class="num">val {{ '%.3f'|format(r.val_mae) }}% · test {{ '%.3f'|format(r.test_mae) }}%</span></li>
+        {% endfor %}
+      </ul>
+      <p><b>In plain terms, the model has almost no predictive power yet.</b> The data covers about 10 weeks, many articles aren't really about oil markets, and hourly oil moves are mostly noise.
+      Treat the output as a demo, not a trading signal.</p>
+    </details>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = v => "$" + v.toFixed(2);
+const t = s => new Date(s).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
+const signed = v => (v >= 0 ? "+" : "") + v.toFixed(3) + "%";
+
+async function run() {
+  const text = $("text").value.trim();
+  if (!text) { $("err").textContent = "Enter some text first."; return; }
+  $("err").textContent = ""; $("go").disabled = true; $("go").textContent = "Predicting…";
+  try {
+    const r = await fetch("/predict", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    $("pred").textContent = fmt(d.predicted_price);
+    const diff = d.predicted_price - d.current_price;
+    $("chg").textContent = `${diff >= 0 ? "▲" : "▼"} ${(diff >= 0 ? "+" : "") + diff.toFixed(2)} (${signed(d.pct_change)})`;
+    $("chg").className = "num " + (diff >= 0 ? "up" : "down");
+    $("now").textContent = fmt(d.current_price);
+    $("nowt").textContent = "as of " + t(d.price_time);
+    $("range").textContent = `${fmt(d.low)} – ${fmt(d.high)}`;
+    $("hz").textContent = t(d.horizon);
+    $("stale").hidden = !d.market_stale;
+    $("sim").innerHTML = "";
+    for (const s of d.similar) {
+      const li = document.createElement("li");
+      const a = document.createElement("a"); a.href = s.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = s.title;
+      const left = document.createElement("div"); left.append(a);
+      const small = document.createElement("div"); small.className = "hint"; small.textContent = s.date.replace("T", " ") + " UTC";
+      left.append(small);
+      const right = document.createElement("div"); right.className = "num " + (s.pct >= 0 ? "up" : "down"); right.textContent = signed(s.pct);
+      li.append(left, right); $("sim").append(li);
+    }
+    $("out").hidden = false;
+  } catch (e) { $("err").textContent = e.message; }
+  finally { $("go").disabled = false; $("go").textContent = "Predict"; }
+}
+$("go").onclick = run;
+$("text").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) run(); });
+</script>
+</body>
+</html>

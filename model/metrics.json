@@ -1,0 +1,73 @@
+{
+  "model": "Feed Forward, 5 epochs",
+  "max_words": 1000,
+  "maxlen": 100,
+  "n_train": 630,
+  "n_test": 158,
+  "date_from": "2026-09-02 20:51:54+00:00",
+  "date_to": "2026-11-13 20:34:31+00:00",
+  "test": {
+    "mae": 0.6416937171928676,
+    "direction_acc": 0.5
+  },
+  "baseline": {
+    "mae": 0.6404210370118048,
+    "direction_acc": 0.4873417721518987
+  },
+  "all_models": [
+    {
+      "model": "Baseline (mean)",
+      "val_mae": 0.4622233644494808,
+      "test_mae": 0.6404210370118048,
+      "test_direction_acc": 0.4873417721518987
+    },
+    {
+      "model": "Feed Forward, 5 epochs",
+      "val_mae": 0.463031330534616,
+      "test_mae": 0.6416937171928676,
+      "test_direction_acc": 0.5
+    },
+    {
+      "model": "LSTM 64/64",
+      "val_mae": 0.46337642546316316,
+      "test_mae": 0.6418148844746356,
+      "test_direction_acc": 0.4177215189873418
+    },
+    {
+      "model": "LSTM 128/128",
+      "val_mae": 0.46585669719841394,
+      "test_mae": 0.6417817262378428,
+      "test_direction_acc": 0.44936708860759494
+    },
+    {
+      "model": "LSTM 256/256",
+      "val_mae": 0.4688212663177044,
+      "test_mae": 0.6417321718085174,
+      "test_direction_acc": 0.5
+    },
+    {
+      "model": "Feed Forward, 100 epochs",
+      "val_mae": 0.4992651884529484,
+      "test_mae": 0.6685471016390883,
+      "test_direction_acc": 0.5759493670886076
+    },
+    {
+      "model": "Feed Forward, 20 epochs",
+      "val_mae": 0.5163832405489763,
+      "test_mae": 0.6890584073010876,
+      "test_direction_acc": 0.4936708860759494
+    },
+    {
+      "model": "Feed Forward, 15 epochs",
+      "val_mae": 0.540630041401141,
+      "test_mae": 0.6767487455198373,
+      "test_direction_acc": 0.5126582278481012
+    },
+    {
+      "model": "Feed Forward, 10 epochs",
+      "val_mae": 0.558156112281488,
+      "test_mae": 0.6809952748857453,
+      "test_direction_acc": 0.5443037974683544
+    }
+  ]
+}
