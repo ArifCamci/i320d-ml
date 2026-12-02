@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Oil News Predictor</title>
 <meta name="served-by" content="{{ 'flask' }}"><!-- Jinja turns this into "flask"; opened as a plain file it stays unrendered -->
+<meta name="api-base" content="{{ api_base | default('') }}"><!-- set by build_pages.py for the GitHub Pages copy -->
 <style>
   :root {
     --bg: #f6f5f1; --card: #ffffff; --ink: #1c1b19; --muted: #6b6860; --line: #e3e0d8;
@@ -104,10 +105,15 @@ const fmt = v => "$" + v.toFixed(2);
 const t = s => new Date(s).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
 const signed = v => (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
 
+// GitHub Pages copy -> call the hosted server (Hugging Face Space).
 // Served by Flask (app.py) -> same origin. Opened as a file or from another preview server -> call Flask directly.
+const API_BASE = document.querySelector('meta[name="api-base"]')?.content || "";
+const HOSTED = /^https?:\/\//.test(API_BASE);
 const SERVED_BY_FLASK = document.querySelector('meta[name="served-by"]')?.content === "flask";
-const API = SERVED_BY_FLASK ? "" : "http://127.0.0.1:5000";
-const NOT_RUNNING = "Can't reach the prediction server. Start it with  python app.py  and open http://127.0.0.1:5000";
+const API = HOSTED ? API_BASE.replace(/\/$/, "") : SERVED_BY_FLASK ? "" : "http://127.0.0.1:5000";
+const NOT_RUNNING = HOSTED
+  ? "Can't reach the prediction server. It may be waking up after being idle; wait a minute and try again."
+  : "Can't reach the prediction server. Start it with  python app.py  and open http://127.0.0.1:5000";
 
 async function run() {
   const text = $("text").value.trim();

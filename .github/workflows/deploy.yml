@@ -1,0 +1,77 @@
+# On every push to main:
+#   1. Upload app.py + model to a Hugging Face Space, which runs it with the Dockerfile.
+#   2. Build the static page and publish it on GitHub Pages; it sends predictions to the Space.
+#
+# One-time setup (see README "Deploy"):
+#   - Repo secret   HF_TOKEN  : a Hugging Face access token with write permission
+#   - Repo variable HF_SPACE  : the Space id, e.g. ArifCamci/oil-news-predictor
+#   - Settings -> Pages -> Source: GitHub Actions
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  space:
+    name: Deploy app.py to Hugging Face Space
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install huggingface_hub
+      - name: Upload to Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          python - <<'EOF'
+          import os
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          space = os.environ["HF_SPACE"]
+          api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+          api.upload_folder(
+              repo_id=space, repo_type="space", folder_path=".",
+              allow_patterns=["README.md", "Dockerfile", "requirements-web.txt", "app.py",
+                              "templates/*", "model/*"],
+              commit_message=f"Deploy {os.environ['GITHUB_SHA'][:7]}",
+          )
+          print("Uploaded to https://huggingface.co/spaces/" + space)
+          EOF
+
+  pages:
+    name: Publish page to GitHub Pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install jinja2
+      - name: Build page
+        env:
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          # Space "Owner/My_Space" is served at https://owner-my-space.hf.space
+          host=$(echo "$HF_SPACE" | tr '[:upper:]' '[:lower:]' | tr '/_.' '---')
+          python build_pages.py "https://${host}.hf.space"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
