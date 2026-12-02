@@ -59,8 +59,7 @@ _vectorizer = TfidfVectorizer(min_df=2, max_df=0.5, ngram_range=(1, 2), sublinea
 _ref_matrix = _vectorizer.fit_transform(
     [_article_text(t, s, b) for t, s, b in zip(_articles["title"], _articles["standfirst"], _articles["text"])])
 _ref_ratio = (_articles["abs_move"] / _articles["vol20"]).clip(lower=1e-3).values   # move relative to its market
-_TYPICAL_RATIO = float(np.exp(np.mean(np.log(_ref_ratio))))   # geometric mean, so 1.0x = a normal day
-
+_TYPICAL_RATIO = float(np.exp(np.mean(np.log(_ref_ratio))))   # geometric mean, so 1.0x = a normal da
 
 def news_factor(text):
     """How big the next-session moves were after the most similar past articles, relative to how volatile the
