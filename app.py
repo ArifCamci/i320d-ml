@@ -6,15 +6,23 @@ the expected size of the move, which is shown as a +/- range around the live pri
 the direction: no model we tried could, from these articles.
 
 Run:  .venv\\Scripts\\python app.py   then open http://127.0.0.1:5000
+Run publicly:  powershell -ExecutionPolicy Bypass -File host_public.ps1   (app + Cloudflare Tunnel, prints a public URL)
+
+The server (waitress) listens on 127.0.0.1 only. Public visitors reach it through the Cloudflare Tunnel,
+so no router ports or firewall rules need to be opened.
 """
 import json
+import re
+import threading
 import time
+from collections import defaultdict, deque
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 from flask import Flask, jsonify, render_template, request
+from sklearn.feature_extraction.text import TfidfVectorizer
 from tensorflow.keras.models import load_model
 from tensorflow.keras.preprocessing.sequence import pad_sequences
 from tensorflow.keras.preprocessing.text import tokenizer_from_json
@@ -26,12 +34,75 @@ SESSION_END = pd.Timedelta(hours=21)  # a daily close counts as known from 21:00
 metrics = json.loads((MODEL_DIR / "metrics.json").read_text())
 model = load_model(MODEL_DIR / "oil_news_model.keras")
 tokenizer = tokenizer_from_json((MODEL_DIR / "tokenizer.json").read_text())
-ref = np.load(MODEL_DIR / "reference.npz")
 NUM_MEAN = np.array(metrics["num_mean"])
 NUM_STD = np.array(metrics["num_std"])
 
+# ---- Similar past articles (used for the "news factor" and the related-articles list) ----
+# TF-IDF over the full vocabulary (words + word pairs) of headline, standfirst and the start of the body.
+# Each past article carries what oil did in the next session and how volatile the market was at the time.
+K_NEIGHBOURS = 10     # how many similar articles feed the news factor
+SHRINK = 0.1          # how quickly the news factor is trusted as similarity rises (tested on the 2023-26 hold-out:
+                      # MAE 1.73 vs 1.67 for volatility alone and 1.84 for the constant baseline)
+
+_articles = pd.read_csv(Path(__file__).parent / "guardian_oil_news_prices.csv",
+                        usecols=["date", "title", "standfirst", "text", "url", "pct_change", "abs_move", "vol20"])
+_articles = _articles.dropna(subset=["abs_move", "vol20", "title"]).reset_index(drop=True)
+
+
+def _article_text(title, standfirst, body):
+    standfirst = re.sub(r"<[^>]+>", "", standfirst if isinstance(standfirst, str) else "")
+    body = body[:400] if isinstance(body, str) else ""
+    return " . ".join(p for p in [title, standfirst, body] if p)
+
+
+_vectorizer = TfidfVectorizer(min_df=2, max_df=0.5, ngram_range=(1, 2), sublinear_tf=True, stop_words="english")
+_ref_matrix = _vectorizer.fit_transform(
+    [_article_text(t, s, b) for t, s, b in zip(_articles["title"], _articles["standfirst"], _articles["text"])])
+_ref_ratio = (_articles["abs_move"] / _articles["vol20"]).clip(lower=1e-3).values   # move relative to its market
+_TYPICAL_RATIO = float(np.exp(np.mean(np.log(_ref_ratio))))   # geometric mean, so 1.0x = a normal day
+
+
+def news_factor(text):
+    """How big the next-session moves were after the most similar past articles, relative to how volatile the
+    market was at the time (1.0 = a normal day for that market). Shrunk towards 1 when the matches are weak."""
+    sims = (_ref_matrix @ _vectorizer.transform([text]).T).toarray().ravel()
+    idx = np.argsort(-sims)[:K_NEIGHBOURS]
+    w = sims[idx]
+    if w.sum() <= 0:                                   # no words in common with any past article
+        return 1.0, idx, sims
+    neighbour = np.exp(np.sum(w * np.log(_ref_ratio[idx])) / w.sum()) / _TYPICAL_RATIO
+    trust = w.mean() / (w.mean() + SHRINK)
+    return float(trust * neighbour + (1 - trust)), idx, sims
+
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024   # reject huge request bodies
+MAX_TEXT_CHARS = 20_000                         # the model only reads the first 100 tokens anyway
+RATE_LIMIT, RATE_WINDOW = 20, 60                # predictions per visitor per minute
 _cache = {}
+_model_lock = threading.Lock()                  # waitress serves requests on several threads
+_hits = defaultdict(deque)
+_hits_lock = threading.Lock()
+
+
+def client_ip():
+    # Behind the Cloudflare Tunnel every request comes from 127.0.0.1; Cloudflare passes the visitor's IP in this
+    # header. Safe to trust because the server only listens on 127.0.0.1.
+    return request.headers.get("CF-Connecting-IP") or request.remote_addr or "?"
+
+
+def rate_limited(ip):
+    now = time.time()
+    with _hits_lock:
+        q = _hits[ip]
+        while q and now - q[0] > RATE_WINDOW:
+            q.popleft()
+        if len(q) >= RATE_LIMIT:
+            return True
+        q.append(now)
+        if len(_hits) > 10_000:                 # don't let the table grow forever
+            for k in [k for k, v in _hits.items() if not v]:
+                del _hits[k]
+        return False
 
 
 @app.after_request
@@ -84,35 +155,47 @@ def index():
 
 @app.post("/predict")
 def predict():
-    text = (request.get_json(silent=True) or {}).get("text", "").strip()
+    if rate_limited(client_ip()):
+        return jsonify(error="Too many requests. Please wait a minute and try again."), 429
+    body = request.get_json(silent=True)
+    text = body.get("text", "") if isinstance(body, dict) else ""
+    text = text.strip()[:MAX_TEXT_CHARS] if isinstance(text, str) else ""
     if not text:
         return jsonify(error="Enter some news text."), 400
 
     try:
         price, price_time = cached("price", 60, _current_price)
-        vol20, last_move, last_close_time = cached("vol", 600, _volatility)
-    except Exception as e:  # network / Yahoo issues
-        return jsonify(error=str(e)), 502
+        vol20, last_move, _ = cached("vol", 600, _volatility)
+    except Exception:  # network / Yahoo issues; don't show internal details to the public
+        app.logger.exception("price fetch failed")
+        return jsonify(error="Couldn't get the live oil price from Yahoo Finance. Try again in a minute."), 502
 
     # same preprocessing as the notebook: tokenize -> pad/truncate; log + standardize the volatility numbers
     seq = pad_sequences(tokenizer.texts_to_sequences([text]), maxlen=metrics["maxlen"],
                         padding="post", truncating="post")
     num = (np.array([[np.log(vol20), np.log1p(last_move)]]) - NUM_MEAN) / NUM_STD
-    move = float(np.expm1(model.predict([seq, num], verbose=0).ravel()[0]))
+    with _model_lock:
+        base_move = float(np.expm1(model.predict([seq, num], verbose=0).ravel()[0]))   # from recent volatility
+
+    # adjust by how oil moved after similar past articles
+    factor, idx, sims = news_factor(text)
+    move = base_move * factor
 
     now = pd.Timestamp.now("UTC")
     market_stale = (now - price_time) > pd.Timedelta(minutes=30)
 
-    # most similar articles from the dataset (TF-IDF cosine over the 1000 most common words)
-    vec = tokenizer.texts_to_matrix([text], mode="tfidf")[0, :ref["vec"].shape[1]]
-    vec /= np.linalg.norm(vec) + 1e-9
-    sims = ref["vec"] @ vec
-    top = np.argsort(-sims)[:5]
-    similar = [dict(title=str(ref["title"][i]), date=str(ref["date"][i])[:16], url=str(ref["url"][i]),
-                    pct=float(ref["pct"][i]), sim=float(sims[i])) for i in top]
+    matched = [i for i in idx if sims[i] > 0]
+    pct = _articles["pct_change"].values[matched]
+    similar = [dict(title=str(_articles["title"][i]), date=str(_articles["date"][i])[:16], url=str(_articles["url"][i]),
+                    pct=float(_articles["pct_change"][i]), sim=float(sims[i])) for i in matched[:5]]
 
     return jsonify(
         expected_move=move,
+        base_move=base_move,
+        news_factor=factor,
+        neighbours=dict(n=len(pct), n_up=int((pct > 0).sum()),
+                        median_move=float(np.median(pct)) if len(pct) else 0.0,
+                        median_abs_move=float(np.median(np.abs(pct))) if len(pct) else 0.0),
         typical_move=metrics["median_move"],
         vol20=vol20,
         last_move=last_move,
@@ -126,5 +209,14 @@ def predict():
     )
 
 
+@app.errorhandler(413)
+def too_large(_):
+    return jsonify(error="That text is too long."), 413
+
+
 if __name__ == "__main__":
-    app.run(debug=False)
+    import os
+    from waitress import serve
+    port = int(os.environ.get("PORT", "5000"))   # host_public.ps1 uses its own port so it can't clash with a local run
+    print(f"Serving on http://127.0.0.1:{port}")
+    serve(app, host="127.0.0.1", port=port, threads=8)

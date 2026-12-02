@@ -67,6 +67,10 @@
         <div><div class="label">Expected range</div><div class="num" id="range"></div><div class="hint">price now ± expected move</div></div>
         <div><div class="label">Recent volatility</div><div class="num" id="vol"></div><div class="hint" id="last"></div></div>
       </div>
+      <div class="grid" style="margin-top:16px">
+        <div><div class="label">News factor</div><div class="num" id="factor"></div><div class="hint" id="factorh"></div></div>
+        <div><div class="label">After similar past articles</div><div class="num" id="nb"></div><div class="hint" id="nbh"></div></div>
+      </div>
       <div class="warn" id="stale" hidden>The futures market looks closed. "Price now" is the last traded price, shown with its timestamp.</div>
     </div>
     <div class="card">
@@ -92,9 +96,12 @@
         <li><span>{{ r.model }}</span><span class="num">val {{ '%.3f'|format(r.val_mae) }} · test {{ '%.3f'|format(r.test_mae) }}</span></li>
         {% endfor %}
       </ul>
-      <p><b>In plain terms:</b> the model can tell whether tomorrow is likely to be calm or turbulent, but nearly all of that comes from how volatile oil has been recently.
-      A price-only model scores about the same ({{ '%.3f'|format(m.price_only.mae) }}). The article text barely changes the estimate, and no model we tried could predict
-      the <em>direction</em> of the move from news. Treat it as a demo, not a trading signal.</p>
+      <p><b>How the text changes the estimate:</b> the page finds the 10 past articles most similar to your text (TF-IDF over words and word pairs) and looks at how
+      big oil's next-session move was after each one, relative to how volatile the market was at the time. That gives the <em>news factor</em>: above 1× means news
+      like this was followed by bigger-than-usual moves. The model's volatility estimate is multiplied by it, and the factor is pulled towards 1× when the matches
+      are weak. On the same held-out period this makes the estimate a little less accurate than the model alone (MAE 1.73 vs 1.67), still clearly better than always predicting the typical move (1.84).</p>
+      <p><b>In plain terms:</b> the estimate mostly reflects how calm or turbulent oil has been recently, and the text nudges it up or down. No model we tried could
+      predict the <em>direction</em> of the move from news, so the "rose X of 10 times" figure is history, not a forecast. Treat it as a demo, not a trading signal.</p>
     </details>
   </div>
 </main>
@@ -135,6 +142,12 @@ async function run() {
     $("range").textContent = `${fmt(d.low)} – ${fmt(d.high)}`;
     $("vol").textContent = "±" + d.vol20.toFixed(2) + "% a day";
     $("last").textContent = `last 20 sessions · last session ${d.last_move.toFixed(2)}%`;
+    $("factor").textContent = d.news_factor.toFixed(2) + "×";
+    $("factorh").textContent = `volatility alone: ±${d.base_move.toFixed(2)}% · ` +
+      (d.news_factor > 1.05 ? "news like this preceded bigger moves" : d.news_factor < 0.95 ? "news like this preceded smaller moves" : "about a normal day");
+    const nb = d.neighbours;
+    $("nb").textContent = nb.n ? `rose ${nb.n_up} of ${nb.n} times` : "no similar articles";
+    $("nbh").textContent = nb.n ? `median move ${signed(nb.median_move)} · median size ±${nb.median_abs_move.toFixed(2)}%` : "";
     $("stale").hidden = !d.market_stale;
     $("sim").innerHTML = "";
     for (const s of d.similar) {
