@@ -1,0 +1,78 @@
+{
+  "model": "Dense network",
+  "input": "padded_sequence",
+  "max_words": 2000,
+  "maxlen": 100,
+  "target": "pct_change over the next hour",
+  "n_train": 652,
+  "n_test": 163,
+  "date_from": "2026-03-09 19:24:05+00:00",
+  "date_to": "2026-11-27 15:40:35+00:00",
+  "test_from": "2026-06-16 13:18:25+00:00",
+  "test": {
+    "mae": 0.7180747089683979,
+    "direction_acc": 0.4785276073619632,
+    "rank_corr": -0.022705577054096253
+  },
+  "baselines": {
+    "No change (0%)": {
+      "mae": 0.715884251304025,
+      "direction_acc": 0.006134969325153374,
+      "rank_corr": 0.0
+    },
+    "Average move": {
+      "mae": 0.7351593245236557,
+      "direction_acc": 0.4785276073619632,
+      "rank_corr": NaN
+    }
+  },
+  "majority_direction": {
+    "mae": 0.7158842942488103,
+    "direction_acc": 0.4785276073619632,
+    "rank_corr": 0.0
+  },
+  "all_models": [
+    {
+      "model": "No change (0%)",
+      "val_mae": 0.7343343761876534,
+      "mae": 0.715884251304025,
+      "direction_acc": 0.006134969325153374,
+      "rank_corr": 0.0
+    },
+    {
+      "model": "Dense network",
+      "val_mae": 0.7368138468084372,
+      "mae": 0.7180747089683979,
+      "direction_acc": 0.4785276073619632,
+      "rank_corr": -0.022705577054096253
+    },
+    {
+      "model": "LSTM",
+      "val_mae": 0.7376594584769872,
+      "mae": 0.718293706558265,
+      "direction_acc": 0.4785276073619632,
+      "rank_corr": 0.06623383640902314
+    },
+    {
+      "model": "Bag of words (linear)",
+      "val_mae": 0.7407567759020915,
+      "mae": 0.7192530371361758,
+      "direction_acc": 0.4785276073619632,
+      "rank_corr": 0.08067767585184431
+    },
+    {
+      "model": "Average move",
+      "val_mae": 0.7604326789159775,
+      "mae": 0.7351593245236557,
+      "direction_acc": 0.4785276073619632,
+      "rank_corr": NaN
+    },
+    {
+      "model": "Majority direction",
+      "val_mae": NaN,
+      "mae": 0.7158842942488103,
+      "direction_acc": 0.4785276073619632,
+      "rank_corr": 0.0
+    }
+  ]
+}
