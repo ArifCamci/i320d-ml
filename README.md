@@ -1,7 +1,9 @@
 ---
 title: Oil News Move Predictor
-sdk: docker
-app_port: 7860
+sdk: gradio
+sdk_version: 6.33.0
+python_version: "3.12"
+app_file: space.py
 pinned: false
 ---
 
@@ -19,7 +21,10 @@ python app.py
 
 Then open http://127.0.0.1:5000
 
-## Deploy
+For the notebooks, also install `requirements-notebooks.txt`.
 
-The `Dockerfile` runs the site with gunicorn on port 7860. It works on Hugging Face Spaces (Docker SDK)
-and on any host that builds a Dockerfile and sets `PORT`.
+## Hosting (Hugging Face Spaces)
+
+`space.py` is the entry point on Spaces (set by `app_file` above). It serves the Flask site at `/` and a
+simple Gradio version of the same tool at `/gradio`, on port 7860. Files the Space needs:
+`README.md`, `requirements.txt`, `space.py`, `app.py`, `templates/`, `model/`.

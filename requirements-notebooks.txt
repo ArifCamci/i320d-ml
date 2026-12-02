@@ -1,0 +1,4 @@
+# Extra packages for running the notebooks locally:  pip install -r requirements.txt -r requirements-notebooks.txt
+nbformat
+nbclient
+ipykernel
