@@ -136,12 +136,6 @@ netlify-demo/                  the live demo: the model ported to run in the bro
 .env.example                   GUARDIAN_API_KEY, needed only by api_testing.ipynb
 ```
 
-## Credits
-
-Built by team WiNHA for I320D at UT Austin: **Warren F., Natalie M., Zixuan (Helen) Liu, and Arif**.
-The original repository is maintained by Arif.
-
-### My contributions (Zixuan (Helen) Liu)
 
 - Built the prediction model with Warren F.
 - Deployed the live demo on Netlify.
