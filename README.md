@@ -15,7 +15,7 @@ in a Flask web app: paste a headline and get the expected size of oil's move ove
 **Live demo:** https://oil-news-predictor.netlify.app
 
 > Team project for I320D at UT Austin, Fall 2026. Team **WiNHA**: Warren F., Natalie M.,
-> Zixuan (Helen) Liu, Arif. See [Credits](#credits).
+> Zixuan (Helen) Liu, Arif
 
 ## Results at a glance
 
@@ -136,9 +136,5 @@ netlify-demo/                  the live demo: the model ported to run in the bro
 .env.example                   GUARDIAN_API_KEY, needed only by api_testing.ipynb
 ```
 
-
-- Built the prediction model with Warren F.
 - Deployed the live demo on Netlify.
 
-Article data © Guardian News & Media, via the Guardian Open Platform. Price data from Yahoo Finance. This is a class
-project and a demo, not a trading signal.
